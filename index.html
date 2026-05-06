@@ -1,0 +1,1291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QFlix Nexus · Project Barometer</title>
+  <meta name="description" content="Interactive QFlix Nexus project barometer dashboard for the July 1, 2026 MVP deadline." />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #061016;
+      --panel: #0b1720;
+      --panel-2: #0f202b;
+      --panel-3: #122837;
+      --line: rgba(133, 232, 255, 0.16);
+      --line-strong: rgba(133, 232, 255, 0.34);
+      --text: #e7f8ff;
+      --muted: #87a6b5;
+      --faint: #567281;
+      --cyan: #20d9f7;
+      --teal: #15e3b3;
+      --green: #38d996;
+      --yellow: #f6c85f;
+      --red: #ff5b6e;
+      --purple: #b891ff;
+      --orange: #ffb057;
+      --blue: #5bbcff;
+      --shadow: 0 24px 70px rgba(0, 0, 0, 0.32);
+      --radius: 18px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      font-family: var(--sans);
+      background:
+        radial-gradient(circle at 12% 8%, rgba(32, 217, 247, 0.16), transparent 28rem),
+        radial-gradient(circle at 88% 10%, rgba(21, 227, 179, 0.12), transparent 26rem),
+        linear-gradient(180deg, #051018 0%, #060b10 55%, #03070a 100%);
+    }
+
+    button, input, select, textarea {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      border: 0;
+      cursor: pointer;
+    }
+
+    .app {
+      width: min(1540px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 22px 0 40px;
+    }
+
+    .top-shell {
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      background: linear-gradient(135deg, rgba(11, 23, 32, 0.94), rgba(6, 16, 22, 0.84));
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    header {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 18px;
+      align-items: center;
+      padding: 24px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .logo {
+      width: 54px;
+      height: 54px;
+      display: grid;
+      place-items: center;
+      color: var(--cyan);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      background: linear-gradient(180deg, rgba(32, 217, 247, 0.11), rgba(21, 227, 179, 0.05));
+      box-shadow: inset 0 0 28px rgba(32, 217, 247, 0.1);
+    }
+
+    .logo svg { width: 34px; height: 34px; }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: clamp(1.35rem, 2.2vw, 2.2rem);
+      line-height: 1.05;
+      letter-spacing: -0.045em;
+    }
+
+    .title-group p {
+      margin: 7px 0 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .badge, .health, .live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      padding: 8px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.035);
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .live-badge {
+      color: var(--cyan);
+      border-color: rgba(32, 217, 247, 0.35);
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 0 5px rgba(32, 217, 247, 0.1), 0 0 16px rgba(32, 217, 247, 0.9);
+    }
+
+    .health.on-track { color: var(--green); border-color: rgba(56, 217, 150, 0.4); }
+    .health.at-risk { color: var(--yellow); border-color: rgba(246, 200, 95, 0.45); }
+    .health.blocked { color: var(--red); border-color: rgba(255, 91, 110, 0.45); }
+
+    .btn {
+      min-height: 38px;
+      padding: 9px 13px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(32, 217, 247, 0.18), rgba(21, 227, 179, 0.11));
+      border: 1px solid rgba(32, 217, 247, 0.32);
+      color: var(--text);
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .btn:hover { border-color: rgba(32, 217, 247, 0.68); }
+    .btn.secondary {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: var(--line);
+      color: var(--muted);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      padding: 18px 24px 24px;
+    }
+
+    .stat-card, .panel, .lane, .idea-card {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: rgba(10, 24, 33, 0.82);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+    }
+
+    .stat-card {
+      min-height: 156px;
+      padding: 17px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .stat-card strong {
+      display: block;
+      font-size: 0.76rem;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    .big-number {
+      font-family: var(--mono);
+      font-size: clamp(1.45rem, 4vw, 2.5rem);
+      font-weight: 900;
+      letter-spacing: -0.08em;
+      line-height: 1;
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .mini {
+      padding: 9px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.055);
+    }
+
+    .mini span {
+      display: block;
+      color: var(--faint);
+      font-size: 0.69rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 4px;
+    }
+
+    .mini b { font-family: var(--mono); font-size: 0.9rem; }
+
+    .controls-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    label.control {
+      display: grid;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-weight: 800;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      min-height: 38px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(3, 9, 13, 0.78);
+      color: var(--text);
+      padding: 8px 10px;
+      outline: none;
+      accent-color: var(--cyan);
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: rgba(32, 217, 247, 0.7);
+      box-shadow: 0 0 0 3px rgba(32, 217, 247, 0.09);
+    }
+
+    .meter {
+      height: 13px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      overflow: hidden;
+      margin-top: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--green);
+      transition: width 0.2s ease, background 0.2s ease;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 18px;
+      margin-top: 18px;
+    }
+
+    .panel {
+      padding: 18px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: 1.08rem;
+      letter-spacing: -0.025em;
+    }
+
+    .section-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+      max-width: 760px;
+    }
+
+    .lane-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .lane {
+      overflow: hidden;
+      min-height: 220px;
+    }
+
+    .lane-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(90deg, rgba(255,255,255,0.035), transparent);
+    }
+
+    .lane-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .epic-dot, .status-dot {
+      flex: 0 0 auto;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 16px currentColor;
+    }
+
+    .lane-title h3 {
+      margin: 0;
+      font-size: 0.98rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .lane-meta {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      white-space: nowrap;
+    }
+
+    .task-list {
+      padding: 12px;
+      display: grid;
+      gap: 10px;
+      min-height: 110px;
+    }
+
+    .task-card {
+      border: 1px solid rgba(255, 255, 255, 0.075);
+      border-left: 4px solid var(--cyan);
+      border-radius: 16px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.025));
+      padding: 12px;
+      display: grid;
+      gap: 10px;
+      transition: transform 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+    }
+
+    .task-card[draggable="true"] { cursor: grab; }
+    .task-card.dragging { opacity: 0.45; transform: scale(0.985); }
+    .task-card.drag-over { border-color: rgba(32, 217, 247, 0.7); }
+    .task-card.out-scope { opacity: 0.55; border-left-color: var(--faint) !important; }
+
+    .task-top {
+      display: grid;
+      grid-template-columns: auto auto minmax(0, 1fr) auto;
+      gap: 9px;
+      align-items: start;
+    }
+
+    .drag-handle {
+      color: var(--faint);
+      font-family: var(--mono);
+      font-weight: 900;
+      padding-top: 2px;
+    }
+
+    .task-title {
+      min-width: 0;
+      display: grid;
+      gap: 5px;
+    }
+
+    .task-title .title-editor {
+      min-height: 48px;
+      padding: 6px 8px;
+      font-weight: 850;
+      letter-spacing: -0.02em;
+      background: rgba(0,0,0,0.16);
+      resize: vertical;
+      line-height: 1.25;
+    }
+
+    .acceptance {
+      width: 100%;
+      min-height: 76px;
+      resize: vertical;
+      color: #cfe7f0;
+      font-size: 0.82rem;
+      line-height: 1.36;
+    }
+
+    .task-actions {
+      display: flex;
+      gap: 4px;
+    }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.035);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-weight: 900;
+    }
+
+    .icon-btn:hover { color: var(--cyan); border-color: rgba(32, 217, 247, 0.45); }
+
+    .task-fields {
+      display: grid;
+      grid-template-columns: 0.9fr 1.2fr 0.8fr auto;
+      gap: 8px;
+      align-items: end;
+    }
+
+    .compact-label {
+      display: grid;
+      gap: 5px;
+      color: var(--faint);
+      font-size: 0.64rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-weight: 900;
+    }
+
+    .compact-label input, .compact-label select {
+      min-height: 33px;
+      padding: 6px 8px;
+      border-radius: 10px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+    }
+
+    .scope-toggle {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: center;
+      justify-content: end;
+      color: var(--faint);
+      font-size: 0.64rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-weight: 900;
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 25px;
+    }
+
+    .switch input { display: none; }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: rgba(255,255,255,0.12);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      transition: 0.2s;
+    }
+
+    .slider:before {
+      content: "";
+      position: absolute;
+      width: 19px;
+      height: 19px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: 0.2s;
+    }
+
+    .switch input:checked + .slider {
+      background: rgba(32, 217, 247, 0.23);
+      border-color: rgba(32, 217, 247, 0.55);
+    }
+
+    .switch input:checked + .slider:before {
+      transform: translateX(19px);
+      background: var(--cyan);
+      box-shadow: 0 0 14px rgba(32, 217, 247, 0.6);
+    }
+
+    .side-stack {
+      display: grid;
+      gap: 18px;
+      align-content: start;
+    }
+
+    .timeline {
+      display: grid;
+      gap: 14px;
+    }
+
+    .timeline-shell {
+      position: relative;
+      min-height: 180px;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.015));
+      padding: 18px 14px 18px;
+      overflow: hidden;
+    }
+
+    .axis {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      top: 45px;
+      height: 1px;
+      background: linear-gradient(90deg, rgba(32,217,247,.45), rgba(255,255,255,.1));
+    }
+
+    .deadline-flag {
+      position: absolute;
+      top: 20px;
+      right: 14px;
+      color: var(--yellow);
+      font-size: 0.78rem;
+      font-weight: 900;
+      font-family: var(--mono);
+    }
+
+    .phase-bar {
+      position: relative;
+      height: 24px;
+      border-radius: 999px;
+      min-width: 34px;
+      background: var(--cyan);
+      box-shadow: inset 0 0 18px rgba(255,255,255,0.12), 0 0 20px rgba(32,217,247,0.12);
+    }
+
+    .timeline-row {
+      display: grid;
+      grid-template-columns: 130px 1fr 56px;
+      gap: 10px;
+      align-items: center;
+      margin-top: 14px;
+    }
+
+    .timeline-row:first-of-type { margin-top: 54px; }
+    .timeline-label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .track {
+      height: 24px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.045);
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.045);
+    }
+
+    .timeline-effort {
+      font-family: var(--mono);
+      color: var(--muted);
+      font-size: 0.75rem;
+      text-align: right;
+    }
+
+    .milestones {
+      display: grid;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .milestone {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.035);
+      border: 1px solid rgba(255,255,255,0.055);
+    }
+
+    .ideas-form {
+      display: grid;
+      gap: 9px;
+    }
+
+    .ideas-actions {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 9px;
+    }
+
+    .idea-list {
+      display: grid;
+      gap: 10px;
+      margin-top: 13px;
+    }
+
+    .idea-card {
+      padding: 12px;
+      display: grid;
+      gap: 9px;
+    }
+
+    .idea-card h4 {
+      margin: 0;
+      font-size: 0.94rem;
+      letter-spacing: -0.02em;
+    }
+
+    .idea-card p {
+      margin: 0;
+      color: var(--faint);
+      font-family: var(--mono);
+      font-size: 0.72rem;
+    }
+
+    .idea-card .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .empty {
+      color: var(--faint);
+      font-size: 0.86rem;
+      border: 1px dashed var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      text-align: center;
+    }
+
+    .footer-note {
+      margin-top: 18px;
+      color: var(--faint);
+      font-size: 0.84rem;
+      text-align: center;
+    }
+
+    .print-plan { display: none; }
+
+    @media (max-width: 1160px) {
+      .main-grid { grid-template-columns: 1fr; }
+      .side-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 900px) {
+      .app { width: min(100vw - 20px, 760px); padding-top: 10px; }
+      header { grid-template-columns: auto 1fr; }
+      .header-actions { grid-column: 1 / -1; justify-content: flex-start; }
+      .stats { grid-template-columns: 1fr; padding: 14px; }
+      .lane-grid, .side-stack { grid-template-columns: 1fr; }
+      .task-fields { grid-template-columns: 1fr 1fr; }
+      .scope-toggle { align-items: flex-start; }
+      .timeline-row { grid-template-columns: 92px 1fr 48px; }
+    }
+
+    @media (max-width: 560px) {
+      header { padding: 16px; gap: 12px; }
+      .logo { width: 46px; height: 46px; }
+      .panel { padding: 14px; }
+      .section-head { display: block; }
+      .task-top { grid-template-columns: auto 1fr auto; }
+      .drag-handle { display: none; }
+      .task-title { grid-column: 2 / 4; }
+      .task-fields { grid-template-columns: 1fr; }
+      .controls-row, .ideas-actions { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      @page { size: letter portrait; margin: 0.35in; }
+      body { background: #fff; color: #0b1720; }
+      .app, .top-shell, .main-grid, .stats, header { display: block; width: 100%; padding: 0; margin: 0; box-shadow: none; border: 0; background: none; }
+      .no-print { display: none !important; }
+      .print-plan {
+        display: block;
+        color: #0b1720;
+        font-family: Arial, sans-serif;
+      }
+      .print-plan h1 { font-size: 20px; margin: 0 0 4px; }
+      .print-plan h2 { font-size: 12px; margin: 12px 0 6px; text-transform: uppercase; letter-spacing: .08em; }
+      .print-plan p { margin: 0 0 8px; font-size: 10px; color: #314553; }
+      .print-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 9px 0; }
+      .print-stat { border: 1px solid #b8c5cc; border-radius: 6px; padding: 6px; font-size: 10px; }
+      .print-stat b { display: block; font-size: 14px; }
+      table { width: 100%; border-collapse: collapse; font-size: 8.2px; }
+      th, td { border: 1px solid #cad5da; padding: 3px 4px; vertical-align: top; }
+      th { background: #ecf4f7; text-align: left; }
+      .print-small { font-size: 8px; color: #41515b; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top-shell no-print">
+      <header>
+        <div class="logo" aria-label="QFlix Nexus logo">
+          <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <circle cx="32" cy="32" r="24" stroke="currentColor" stroke-width="3" opacity=".25"/>
+            <circle cx="32" cy="32" r="14" stroke="currentColor" stroke-width="3" opacity=".55"/>
+            <circle cx="32" cy="32" r="4" fill="currentColor"/>
+            <path d="M15 45 49 19" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+            <path d="M42 18h8v8" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="title-group">
+          <h1>QFlix Nexus · Project Barometer</h1>
+          <p>Internal operations platform for ResMan, Sonar, AI phone support, customer portal, and billing automation.</p>
+        </div>
+        <div class="header-actions">
+          <span class="live-badge"><span class="live-dot"></span>LIVE</span>
+          <span id="clockBadge" class="badge">--</span>
+          <span id="healthBadge" class="health at-risk">At Risk</span>
+          <button class="btn" id="printBtn">Print / Save PDF</button>
+        </div>
+      </header>
+
+      <section class="stats" aria-label="Project stats">
+        <article class="stat-card">
+          <div>
+            <strong>Deadline</strong>
+            <div class="big-number" id="daysLeft">--</div>
+            <div class="stat-grid">
+              <div class="mini"><span>Target</span><b>Jul 1</b></div>
+              <div class="mini"><span>Weeks</span><b id="weeksLeft">--</b></div>
+              <div class="mini"><span>Sprints</span><b id="sprintsLeft">--</b></div>
+            </div>
+          </div>
+          <div class="controls-row">
+            <label class="control">Today<input id="todayInput" type="date" max="2026-07-01" /></label>
+            <label class="control">Sprint length<select id="sprintLength"><option value="1">1 week</option><option value="2" selected>2 weeks</option></select></label>
+          </div>
+        </article>
+
+        <article class="stat-card">
+          <div>
+            <strong>Capacity</strong>
+            <div class="big-number"><span id="effortRemaining">--</span>w</div>
+            <div class="stat-grid">
+              <div class="mini"><span>Eng-wk / wk</span><b id="capacityReadout">--</b></div>
+              <div class="mini"><span>Available</span><b id="availableEffort">--</b></div>
+              <div class="mini"><span>Done</span><b id="doneEffort">--</b></div>
+            </div>
+          </div>
+          <div class="controls-row">
+            <label class="control">Capacity / week<input id="capacityInput" type="number" min="0.25" step="0.25" value="2.5" /></label>
+            <label class="control">Default new effort<input id="newEffortInput" type="number" min="0.25" step="0.25" value="1" /></label>
+          </div>
+        </article>
+
+        <article class="stat-card">
+          <div>
+            <strong>Risk</strong>
+            <div class="big-number"><span id="utilization">--</span>%</div>
+            <div class="stat-grid">
+              <div class="mini"><span>Status</span><b id="riskStatus">--</b></div>
+              <div class="mini"><span>Scope</span><b id="scopeCount">--</b></div>
+              <div class="mini"><span>Blocked</span><b id="blockedCount">--</b></div>
+            </div>
+            <div class="meter"><div id="riskMeter" class="meter-fill"></div></div>
+          </div>
+          <p id="riskMessage" style="margin:12px 0 0;color:var(--muted);font-size:.84rem;">--</p>
+        </article>
+      </section>
+    </div>
+
+    <main class="main-grid no-print">
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <h2>MVP Backlog / Roadmap</h2>
+            <p>Swim lanes are grouped by epic. Edit effort, priority, status, and scope directly. Drag cards within a group or use the arrow controls.</p>
+          </div>
+          <button class="btn secondary" id="resetBtn">Reset seeded backlog</button>
+        </div>
+        <div id="laneGrid" class="lane-grid"></div>
+      </section>
+
+      <aside class="side-stack">
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <h2>Visual Roadmap</h2>
+              <p>Timeline runs from selected today to July 1, 2026. Bars scale by in-scope effort.</p>
+            </div>
+          </div>
+          <div class="timeline-shell" id="timeline"></div>
+          <div class="milestones" id="milestones"></div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <h2>Ideas Box</h2>
+              <p>Capture ideas without affecting effort or risk. Promote only when ready.</p>
+            </div>
+          </div>
+          <div class="ideas-form">
+            <input id="ideaInput" placeholder="Add idea, feature, risk, or follow-up task..." autocomplete="off" />
+            <div class="ideas-actions">
+              <select id="ideaEpic">
+                <option value="customer_portal">Customer Portal</option>
+                <option value="billing_automation">Billing Automation</option>
+                <option value="reporting_engine">Reporting Engine</option>
+                <option value="resman_sonar_sync">ResMan ↔ Sonar Sync</option>
+                <option value="ai_phone_attendant">AI Phone Attendant</option>
+                <option value="customer_history">Customer Interaction History</option>
+                <option value="audit_review">Audit Log & Manual Review</option>
+              </select>
+              <button class="btn" id="addIdeaBtn">Add Idea</button>
+            </div>
+          </div>
+          <div id="ideaList" class="idea-list"></div>
+        </section>
+      </aside>
+    </main>
+
+    <section class="print-plan" id="printPlan"></section>
+    <p class="footer-note no-print">QFlix Nexus target: July 1, 2026. Edits are live in this browser session only.</p>
+  </div>
+
+  <script>
+    const DEADLINE = new Date("2026-07-01T00:00:00");
+    const DAY_MS = 86400000;
+
+    const epics = [
+      { id: "resman_sonar_sync", label: "ResMan ↔ Sonar Sync", short: "Sync", color: "#20d9f7" },
+      { id: "ai_phone_attendant", label: "AI Phone Attendant", short: "AI Phone", color: "#b891ff" },
+      { id: "customer_history", label: "Customer Interaction History", short: "History", color: "#ffb057" },
+      { id: "audit_review", label: "Audit Log & Manual Review", short: "Audit", color: "#38d996" },
+      { id: "customer_portal", label: "Customer Portal", short: "Portal", color: "#5bbcff" },
+      { id: "billing_automation", label: "Billing Automation", short: "Billing", color: "#15e3b3" },
+      { id: "reporting_engine", label: "Reporting Engine", short: "Reporting", color: "#f6c85f" }
+    ];
+
+    const seededBacklog = [
+      {id:"rs-1",epic:"resman_sonar_sync",title:"ResMan API auth + tenant pull (read-only)",effort:1.5,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Authenticated ResMan client returns active residents with unit, move-in, contact fields."},
+      {id:"rs-2",epic:"resman_sonar_sync",title:"Sonar account upsert mapping (resident → account)",effort:2,priority:"P0",status:"Not Started",inMvp:true,acceptance:"ResMan resident maps to Sonar account/service location with stable external_id; idempotent on re-run."},
+      {id:"rs-3",epic:"resman_sonar_sync",title:"Move-in / move-out event handler",effort:2,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Move-in creates Sonar account with default plan; move-out flips account inactive within one sync cycle."},
+      {id:"rs-4",epic:"resman_sonar_sync",title:"Hourly sync scheduler + retry/backoff",effort:1,priority:"P1",status:"Not Started",inMvp:true,acceptance:"Cron runs hourly, fails safely on 5xx, alerts NOC if last successful sync >2h ago."},
+      {id:"rs-5",epic:"resman_sonar_sync",title:"Conflict resolution UI (manual override)",effort:1.5,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Conflicts queue lets ops pick ResMan vs Sonar value; decision logged."},
+      {id:"ai-1",epic:"ai_phone_attendant",title:"SIP/Twilio inbound bridge to AI agent",effort:2,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Inbound call to QFlix main line answered by AI within 2 rings; audio round-trip <800ms."},
+      {id:"ai-2",epic:"ai_phone_attendant",title:"Caller ID → Sonar account lookup",effort:1,priority:"P0",status:"Not Started",inMvp:true,acceptance:"AI greets identified callers by name; unknown numbers routed to identification flow."},
+      {id:"ai-3",epic:"ai_phone_attendant",title:"Top 5 intent flows (outage, balance, slow speeds, move, billing)",effort:2.5,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Each intent resolves or escalates with structured handoff note."},
+      {id:"ai-4",epic:"ai_phone_attendant",title:"Live tech escalation transfer + warm handoff",effort:1.5,priority:"P1",status:"Not Started",inMvp:true,acceptance:"AI transfers to on-call tech with one-line context summary delivered as whisper."},
+      {id:"ai-5",epic:"ai_phone_attendant",title:"After-hours voicemail → ticket with transcript",effort:1,priority:"P1",status:"Not Started",inMvp:true,acceptance:"After-hours calls produce Sonar ticket with audio + transcript attached."},
+      {id:"ai-6",epic:"ai_phone_attendant",title:"Spanish language support",effort:1.5,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Caller can switch to Spanish; intent flows mirror English."},
+      {id:"ch-1",epic:"customer_history",title:"Unified interaction timeline schema",effort:1,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Calls, tickets, sync events, manual notes share one timeline keyed by Sonar account."},
+      {id:"ch-2",epic:"customer_history",title:"Call recording + transcript ingest",effort:1.5,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Every AI call produces a stored recording, transcript, and intent tag on the timeline."},
+      {id:"ch-3",epic:"customer_history",title:"Ops console: search by phone, account, name",effort:1.5,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Tech finds a customer’s last 90 days of activity in <5 seconds."},
+      {id:"ch-4",epic:"customer_history",title:"Inline note + tag from console",effort:1,priority:"P1",status:"Not Started",inMvp:true,acceptance:"Tech adds free-text note + tag against an interaction; appears on timeline immediately."},
+      {id:"ch-5",epic:"customer_history",title:"Sentiment + issue auto-tagging",effort:1.5,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Each interaction tagged with sentiment + top-3 inferred issues; reviewable in console."},
+      {id:"au-1",epic:"audit_review",title:"Append-only audit log for sync writes",effort:1,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Every Sonar write from sync recorded with actor, before, after, request id; immutable."},
+      {id:"au-2",epic:"audit_review",title:"Audit log for AI actions (transfers, ticket creates, account lookups)",effort:1,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Each AI side-effect attributable to call_id and reviewable in audit view."},
+      {id:"au-3",epic:"audit_review",title:"Manual review queue for low-confidence AI calls",effort:1.5,priority:"P1",status:"Not Started",inMvp:true,acceptance:"Calls below confidence threshold queued; reviewer can approve / correct / retrain tag."},
+      {id:"au-4",epic:"audit_review",title:"Daily NOC digest: sync errors + flagged calls",effort:0.5,priority:"P1",status:"Not Started",inMvp:true,acceptance:"07:00 email summarizes sync failures, flagged calls, and review queue depth."},
+      {id:"au-5",epic:"audit_review",title:"Role-based access for audit views",effort:1,priority:"P2",status:"Not Started",inMvp:false,acceptance:"NOC, billing, and admin roles see scoped audit views; access logged."},
+      {id:"cp-1",epic:"customer_portal",title:"Customer portal account lookup shell",effort:1.5,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Customer can verify account identity and view service status without exposing billing-sensitive data."},
+      {id:"cp-2",epic:"customer_portal",title:"Portal outage/status banner by property",effort:1,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Customers see property-level known issue status before calling support."},
+      {id:"cp-3",epic:"customer_portal",title:"Self-service support request form",effort:1,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Customer submits support request that creates internal timeline entry and optional Sonar ticket."},
+      {id:"ba-1",epic:"billing_automation",title:"Billing status read-only panel from Sonar",effort:1,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Ops can see balance/status indicators in Nexus without making billing changes."},
+      {id:"ba-2",epic:"billing_automation",title:"Move-out billing review queue",effort:1.5,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Move-outs requiring final billing review are queued with Sonar account context."},
+      {id:"ba-3",epic:"billing_automation",title:"Approved billing note automation",effort:1,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Approved billing workflow writes standardized note to Sonar and audit log."},
+      {id:"rp-1",epic:"reporting_engine",title:"MVP health report export",effort:1,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Dashboard exports project health, utilization, blocked tasks, and sprint plan for weekly review."},
+      {id:"rp-2",epic:"reporting_engine",title:"Customer service trend report",effort:1.5,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Reports top call intents, repeat units, flagged accounts, and unresolved trends."},
+      {id:"rp-3",epic:"reporting_engine",title:"Sync reliability report",effort:1,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Reports sync failures, retries, stale properties, and last successful ResMan/Sonar sync."}
+    ];
+
+    let backlog = structuredClone(seededBacklog);
+    let ideas = [
+      { id: "idea-1", title: "Add site/NOC monitoring map after MVP", epic: "reporting_engine", date: isoDate(new Date()) },
+      { id: "idea-2", title: "Property manager weekly service summary", epic: "customer_portal", date: isoDate(new Date()) }
+    ];
+
+    const els = {
+      clockBadge: document.getElementById("clockBadge"),
+      healthBadge: document.getElementById("healthBadge"),
+      printBtn: document.getElementById("printBtn"),
+      daysLeft: document.getElementById("daysLeft"),
+      weeksLeft: document.getElementById("weeksLeft"),
+      sprintsLeft: document.getElementById("sprintsLeft"),
+      todayInput: document.getElementById("todayInput"),
+      sprintLength: document.getElementById("sprintLength"),
+      capacityInput: document.getElementById("capacityInput"),
+      newEffortInput: document.getElementById("newEffortInput"),
+      effortRemaining: document.getElementById("effortRemaining"),
+      capacityReadout: document.getElementById("capacityReadout"),
+      availableEffort: document.getElementById("availableEffort"),
+      doneEffort: document.getElementById("doneEffort"),
+      utilization: document.getElementById("utilization"),
+      riskStatus: document.getElementById("riskStatus"),
+      scopeCount: document.getElementById("scopeCount"),
+      blockedCount: document.getElementById("blockedCount"),
+      riskMeter: document.getElementById("riskMeter"),
+      riskMessage: document.getElementById("riskMessage"),
+      laneGrid: document.getElementById("laneGrid"),
+      timeline: document.getElementById("timeline"),
+      milestones: document.getElementById("milestones"),
+      ideaInput: document.getElementById("ideaInput"),
+      ideaEpic: document.getElementById("ideaEpic"),
+      addIdeaBtn: document.getElementById("addIdeaBtn"),
+      ideaList: document.getElementById("ideaList"),
+      resetBtn: document.getElementById("resetBtn"),
+      printPlan: document.getElementById("printPlan")
+    };
+
+    function isoDate(date) {
+      const d = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function todayDefault() {
+      const now = new Date();
+      return now > DEADLINE ? "2026-07-01" : isoDate(now);
+    }
+
+    function daysRemaining() {
+      const selected = new Date(els.todayInput.value + "T00:00:00");
+      return Math.max(0, Math.ceil((DEADLINE - selected) / DAY_MS));
+    }
+
+    function metrics() {
+      const days = daysRemaining();
+      const weeks = days / 7;
+      const sprintLen = Number(els.sprintLength.value || 2);
+      const sprints = Math.ceil(weeks / sprintLen);
+      const capacity = Math.max(0.01, Number(els.capacityInput.value || 0));
+      const available = weeks * capacity;
+      const inScope = backlog.filter(item => item.inMvp);
+      const done = inScope.filter(item => item.status === "Done").reduce((sum, item) => sum + Number(item.effort || 0), 0);
+      const remaining = inScope.filter(item => item.status !== "Done").reduce((sum, item) => sum + Number(item.effort || 0), 0);
+      const totalScope = inScope.reduce((sum, item) => sum + Number(item.effort || 0), 0);
+      const util = available > 0 ? (remaining / available) * 100 : 999;
+      const blockedP0 = inScope.some(item => item.priority === "P0" && item.status === "Blocked");
+      const blocked = inScope.filter(item => item.status === "Blocked").length;
+      let health = "On Track";
+      if (blockedP0 || util > 110) health = "Blocked";
+      else if (blocked > 0 || util > 85) health = "At Risk";
+      return { days, weeks, sprints, capacity, available, inScope, done, remaining, totalScope, util, blocked, blockedP0, health };
+    }
+
+    function format(n, digits = 1) {
+      return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
+    }
+
+    function statusClass(status) {
+      if (status === "Done") return "done";
+      if (status === "In Progress") return "progress";
+      if (status === "Blocked") return "blocked";
+      return "not";
+    }
+
+    function statusColor(status) {
+      if (status === "Done") return "var(--green)";
+      if (status === "In Progress") return "var(--cyan)";
+      if (status === "Blocked") return "var(--red)";
+      return "var(--faint)";
+    }
+
+    function priorityColor(priority) {
+      if (priority === "P0") return "var(--red)";
+      if (priority === "P1") return "var(--yellow)";
+      return "var(--blue)";
+    }
+
+    function renderHeaderAndStats() {
+      const m = metrics();
+      const now = new Date();
+      els.clockBadge.textContent = now.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + " · " + now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      els.daysLeft.textContent = m.days;
+      els.weeksLeft.textContent = format(m.weeks);
+      els.sprintsLeft.textContent = m.sprints;
+      els.effortRemaining.textContent = format(m.remaining);
+      els.capacityReadout.textContent = format(m.capacity);
+      els.availableEffort.textContent = format(m.available) + "w";
+      els.doneEffort.textContent = format(m.done) + "w";
+      els.utilization.textContent = Math.round(m.util);
+      els.scopeCount.textContent = `${m.inScope.length}/${backlog.length}`;
+      els.blockedCount.textContent = m.blocked;
+
+      const riskLabel = m.health === "On Track" ? "OK" : m.health === "At Risk" ? "Tight" : "Blocked";
+      els.riskStatus.textContent = riskLabel;
+      els.healthBadge.textContent = m.health;
+      els.healthBadge.className = "health " + (m.health === "On Track" ? "on-track" : m.health === "At Risk" ? "at-risk" : "blocked");
+      els.riskMeter.style.width = Math.min(100, Math.max(0, m.util)) + "%";
+      els.riskMeter.style.background = m.health === "On Track" ? "var(--green)" : m.health === "At Risk" ? "var(--yellow)" : "var(--red)";
+
+      if (m.health === "On Track") els.riskMessage.textContent = "Current MVP scope fits the remaining capacity window.";
+      if (m.health === "At Risk") els.riskMessage.textContent = "Scope is tight. Watch blocked items, P0 effort, and late additions.";
+      if (m.health === "Blocked") els.riskMessage.textContent = "Capacity is overloaded or a P0 item is blocked. Trim scope or add engineering capacity.";
+    }
+
+    function renderBacklog() {
+      els.laneGrid.innerHTML = "";
+      epics.forEach(epic => {
+        const items = backlog.filter(item => item.epic === epic.id);
+        const inScopeEffort = items.filter(i => i.inMvp && i.status !== "Done").reduce((s, i) => s + Number(i.effort || 0), 0);
+        const lane = document.createElement("article");
+        lane.className = "lane";
+        lane.innerHTML = `
+          <div class="lane-header">
+            <div class="lane-title">
+              <span class="epic-dot" style="background:${epic.color};color:${epic.color}"></span>
+              <h3>${epic.label}</h3>
+            </div>
+            <div class="lane-meta">${items.length} tasks · ${format(inScopeEffort)}w</div>
+          </div>
+          <div class="task-list" data-epic="${epic.id}"></div>
+        `;
+        const list = lane.querySelector(".task-list");
+        if (items.length === 0) {
+          list.innerHTML = `<div class="empty">No backlog items yet. Promote an idea into this epic.</div>`;
+        } else {
+          items.forEach((item, index) => list.appendChild(taskCard(item, index, items.length, epic)));
+        }
+        els.laneGrid.appendChild(lane);
+      });
+    }
+
+    function taskCard(item, index, count, epic) {
+      const card = document.createElement("div");
+      card.className = "task-card" + (item.inMvp ? "" : " out-scope");
+      card.style.borderLeftColor = epic.color;
+      card.draggable = true;
+      card.dataset.id = item.id;
+      card.innerHTML = `
+        <div class="task-top">
+          <div class="drag-handle">⋮⋮</div>
+          <div class="task-title">
+            <textarea class="title-editor" data-field="title" aria-label="Task name">${escapeHtml(item.title)}</textarea>
+            <textarea class="acceptance" data-field="acceptance" aria-label="Acceptance criteria">${escapeHtml(item.acceptance)}</textarea>
+          </div>
+          <div class="task-actions">
+            <button class="icon-btn" data-action="up" title="Move up" ${index === 0 ? "disabled" : ""}>↑</button>
+            <button class="icon-btn" data-action="down" title="Move down" ${index === count - 1 ? "disabled" : ""}>↓</button>
+          </div>
+        </div>
+        <div class="task-fields">
+          <label class="compact-label">Priority
+            <select data-field="priority">
+              <option ${item.priority==="P0"?"selected":""}>P0</option>
+              <option ${item.priority==="P1"?"selected":""}>P1</option>
+              <option ${item.priority==="P2"?"selected":""}>P2</option>
+            </select>
+          </label>
+          <label class="compact-label">Status
+            <select data-field="status">
+              <option ${item.status==="Not Started"?"selected":""}>Not Started</option>
+              <option ${item.status==="In Progress"?"selected":""}>In Progress</option>
+              <option ${item.status==="Done"?"selected":""}>Done</option>
+              <option ${item.status==="Blocked"?"selected":""}>Blocked</option>
+            </select>
+          </label>
+          <label class="compact-label">Effort
+            <input data-field="effort" type="number" min="0" step="0.25" value="${item.effort}" />
+          </label>
+          <label class="scope-toggle">MVP
+            <span class="switch"><input data-field="inMvp" type="checkbox" ${item.inMvp ? "checked" : ""}><span class="slider"></span></span>
+          </label>
+        </div>
+      `;
+      const dot = document.createElement("span");
+      dot.className = "status-dot";
+      dot.style.background = statusColor(item.status);
+      dot.style.color = statusColor(item.status);
+      card.querySelector(".task-top").prepend(dot);
+      card.querySelectorAll("[data-field]").forEach(input => {
+        input.addEventListener("change", event => updateItem(item.id, event.target.dataset.field, event.target.type === "checkbox" ? event.target.checked : event.target.value));
+        input.addEventListener("input", event => {
+          if (["title", "acceptance", "effort"].includes(event.target.dataset.field)) {
+            updateItem(item.id, event.target.dataset.field, event.target.type === "checkbox" ? event.target.checked : event.target.value, true);
+          }
+        });
+      });
+      card.querySelector('[data-field="priority"]').style.borderColor = priorityColor(item.priority);
+      card.querySelector('[data-field="status"]').style.borderColor = statusColor(item.status);
+      card.querySelector('[data-action="up"]').addEventListener("click", () => moveWithinEpic(item.id, -1));
+      card.querySelector('[data-action="down"]').addEventListener("click", () => moveWithinEpic(item.id, 1));
+      card.addEventListener("dragstart", e => {
+        e.dataTransfer.setData("text/plain", item.id);
+        card.classList.add("dragging");
+      });
+      card.addEventListener("dragend", () => card.classList.remove("dragging"));
+      card.addEventListener("dragover", e => { e.preventDefault(); card.classList.add("drag-over"); });
+      card.addEventListener("dragleave", () => card.classList.remove("drag-over"));
+      card.addEventListener("drop", e => {
+        e.preventDefault();
+        card.classList.remove("drag-over");
+        reorderDrop(e.dataTransfer.getData("text/plain"), item.id);
+      });
+      return card;
+    }
+
+    function updateItem(id, field, value, quiet = false) {
+      const item = backlog.find(i => i.id === id);
+      if (!item) return;
+      if (field === "effort") item.effort = Number(value || 0);
+      else item[field] = value;
+      if (!quiet || ["effort", "title", "acceptance"].includes(field)) render();
+    }
+
+    function moveWithinEpic(id, dir) {
+      const item = backlog.find(i => i.id === id);
+      const epicItems = backlog.filter(i => i.epic === item.epic);
+      const currentEpicIndex = epicItems.findIndex(i => i.id === id);
+      const targetEpicIndex = currentEpicIndex + dir;
+      if (targetEpicIndex < 0 || targetEpicIndex >= epicItems.length) return;
+      reorderDrop(id, epicItems[targetEpicIndex].id);
+    }
+
+    function reorderDrop(sourceId, targetId) {
+      if (!sourceId || sourceId === targetId) return;
+      const source = backlog.find(i => i.id === sourceId);
+      const target = backlog.find(i => i.id === targetId);
+      if (!source || !target || source.epic !== target.epic) return;
+      const without = backlog.filter(i => i.id !== sourceId);
+      const targetIndex = without.findIndex(i => i.id === targetId);
+      without.splice(targetIndex, 0, source);
+      backlog = without;
+      render();
+    }
+
+    function renderTimeline() {
+      const m = metrics();
+      els.timeline.innerHTML = `<div class="axis"></div><div class="deadline-flag">⚑ Jul 1</div>`;
+      epics.forEach(epic => {
+        const effort = backlog.filter(i => i.epic === epic.id && i.inMvp && i.status !== "Done").reduce((s, i) => s + Number(i.effort || 0), 0);
+        const pct = m.available > 0 ? Math.min(100, (effort / m.available) * 100) : 0;
+        const row = document.createElement("div");
+        row.className = "timeline-row";
+        row.innerHTML = `
+          <div class="timeline-label">${epic.short}</div>
+          <div class="track"><div class="phase-bar" style="width:${Math.max(3, pct)}%;background:${epic.color}"></div></div>
+          <div class="timeline-effort">${format(effort)}w</div>
+        `;
+        els.timeline.appendChild(row);
+      });
+      els.milestones.innerHTML = [
+        ["⚑", "Integration credentials locked", "May 12"],
+        ["⚑", "ResMan/Sonar write test", "Jun 9"],
+        ["⚑", "AI phone pilot", "Jun 16"],
+        ["⚑", "Launch hardening complete", "Jun 30"]
+      ].map(m => `<div class="milestone"><span>${m[0]} ${m[1]}</span><b>${m[2]}</b></div>`).join("");
+    }
+
+    function renderIdeas() {
+      if (!ideas.length) {
+        els.ideaList.innerHTML = `<div class="empty">No ideas captured yet.</div>`;
+        return;
+      }
+      els.ideaList.innerHTML = "";
+      ideas.forEach(idea => {
+        const epic = epics.find(e => e.id === idea.epic);
+        const card = document.createElement("div");
+        card.className = "idea-card";
+        card.innerHTML = `
+          <div class="row">
+            <h4>${escapeHtml(idea.title)}</h4>
+            <span class="epic-dot" style="background:${epic.color};color:${epic.color}"></span>
+          </div>
+          <p>Added ${idea.date} · ${epic.label}</p>
+          <button class="btn secondary">Promote to Backlog</button>
+        `;
+        card.querySelector("button").addEventListener("click", () => promoteIdea(idea.id));
+        els.ideaList.appendChild(card);
+      });
+    }
+
+    function addIdea() {
+      const title = els.ideaInput.value.trim();
+      if (!title) return;
+      ideas.unshift({ id: "idea-" + Date.now(), title, epic: els.ideaEpic.value, date: isoDate(new Date()) });
+      els.ideaInput.value = "";
+      render();
+      els.ideaInput.focus();
+    }
+
+    function promoteIdea(id) {
+      const idea = ideas.find(i => i.id === id);
+      if (!idea) return;
+      backlog.push({
+        id: "new-" + Date.now(),
+        epic: idea.epic,
+        title: idea.title,
+        effort: Number(els.newEffortInput.value || 1),
+        priority: "P2",
+        status: "Not Started",
+        inMvp: false,
+        acceptance: "Promoted from Ideas Box. Define acceptance criteria before adding to MVP scope."
+      });
+      ideas = ideas.filter(i => i.id !== id);
+      render();
+    }
+
+    function renderPrintPlan() {
+      const m = metrics();
+      const inScope = backlog.filter(i => i.inMvp);
+      els.printPlan.innerHTML = `
+        <h1>QFlix Nexus · Project Barometer</h1>
+        <p>Target deadline: July 1, 2026 · Generated ${new Date().toLocaleString()} · Health: ${m.health}</p>
+        <div class="print-stats">
+          <div class="print-stat">Days left <b>${m.days}</b></div>
+          <div class="print-stat">Sprints <b>${m.sprints}</b></div>
+          <div class="print-stat">Effort remaining <b>${format(m.remaining)}w</b></div>
+          <div class="print-stat">Utilization <b>${Math.round(m.util)}%</b></div>
+        </div>
+        <h2>In-Scope Sprint Plan</h2>
+        <table>
+          <thead><tr><th>Epic</th><th>Task</th><th>Pri</th><th>Effort</th><th>Status</th><th>Acceptance Criteria</th></tr></thead>
+          <tbody>
+          ${inScope.map(item => `<tr><td>${epics.find(e => e.id === item.epic).short}</td><td>${escapeHtml(item.title)}</td><td>${item.priority}</td><td>${item.effort}w</td><td>${item.status}</td><td>${escapeHtml(item.acceptance)}</td></tr>`).join("")}
+          </tbody>
+        </table>
+        <h2>Deferred / Out of MVP</h2>
+        <p class="print-small">${backlog.filter(i => !i.inMvp).map(i => `${epics.find(e => e.id === i.epic).short}: ${i.title}`).join(" · ") || "None"}</p>
+      `;
+    }
+
+    function render() {
+      renderHeaderAndStats();
+      renderBacklog();
+      renderTimeline();
+      renderIdeas();
+      renderPrintPlan();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;" }[s]));
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/"/g, "&quot;");
+    }
+
+    els.todayInput.value = todayDefault();
+    els.printBtn.addEventListener("click", () => { renderPrintPlan(); window.print(); });
+    els.resetBtn.addEventListener("click", () => {
+      if (confirm("Reset backlog to the seeded QFlix Nexus Project Barometer items?")) {
+        backlog = structuredClone(seededBacklog);
+        render();
+      }
+    });
+    els.addIdeaBtn.addEventListener("click", addIdea);
+    els.ideaInput.addEventListener("keydown", e => { if (e.key === "Enter") addIdea(); });
+    [els.todayInput, els.sprintLength, els.capacityInput, els.newEffortInput].forEach(el => el.addEventListener("input", render));
+    setInterval(renderHeaderAndStats, 30000);
+    render();
+  </script>
+</body>
+</html>
