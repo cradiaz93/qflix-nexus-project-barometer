@@ -133,6 +133,11 @@
       border-color: rgba(32, 217, 247, 0.35);
     }
 
+    #saveBadge.saved { color: var(--green); border-color: rgba(56, 217, 150, 0.45); }
+    #saveBadge.saving { color: var(--yellow); border-color: rgba(246, 200, 95, 0.5); }
+    #saveBadge.error { color: var(--red); border-color: rgba(255, 91, 110, 0.55); }
+    #saveBadge.offline { color: var(--orange); border-color: rgba(255, 176, 87, 0.55); }
+
     .live-dot {
       width: 8px;
       height: 8px;
@@ -751,6 +756,7 @@
         <div class="header-actions">
           <span class="live-badge"><span class="live-dot"></span>LIVE</span>
           <span id="clockBadge" class="badge">--</span>
+          <span id="saveBadge" class="badge" title="Persistence status">Loading…</span>
           <span id="healthBadge" class="health at-risk">At Risk</span>
           <button class="btn" id="printBtn">Print / Save PDF</button>
         </div>
@@ -857,64 +863,36 @@
     </main>
 
     <section class="print-plan" id="printPlan"></section>
-    <p class="footer-note no-print">QFlix Nexus target: July 1, 2026. Edits are live in this browser session only.</p>
+    <p class="footer-note no-print">QFlix Nexus target: July 1, 2026. Edits autosave to the Cloudflare D1 backend and are visible to all authorized collaborators.</p>
   </div>
 
   <script>
     const DEADLINE = new Date("2026-07-01T00:00:00");
     const DAY_MS = 86400000;
+    const POLL_INTERVAL_MS = 8000;
+    const DEBOUNCE_MS = 600;
 
-    const epics = [
-      { id: "resman_sonar_sync", label: "ResMan ↔ Sonar Sync", short: "Sync", color: "#20d9f7" },
-      { id: "ai_phone_attendant", label: "AI Phone Attendant", short: "AI Phone", color: "#b891ff" },
-      { id: "customer_history", label: "Customer Interaction History", short: "History", color: "#ffb057" },
-      { id: "audit_review", label: "Audit Log & Manual Review", short: "Audit", color: "#38d996" },
-      { id: "customer_portal", label: "Customer Portal", short: "Portal", color: "#5bbcff" },
-      { id: "billing_automation", label: "Billing Automation", short: "Billing", color: "#15e3b3" },
-      { id: "reporting_engine", label: "Reporting Engine", short: "Reporting", color: "#f6c85f" }
+    // Fallback epic order/colors used if /api/state is unreachable.
+    const FALLBACK_EPICS = [
+      { id: "resman_sonar_sync",  label: "ResMan ↔ Sonar Sync",         short: "Sync",      color: "#20d9f7" },
+      { id: "ai_phone_attendant", label: "AI Phone Attendant",           short: "AI Phone",  color: "#b891ff" },
+      { id: "customer_history",   label: "Customer Interaction History", short: "History",   color: "#ffb057" },
+      { id: "audit_review",       label: "Audit Log & Manual Review",    short: "Audit",     color: "#38d996" },
+      { id: "customer_portal",    label: "Customer Portal",              short: "Portal",    color: "#5bbcff" },
+      { id: "billing_automation", label: "Billing Automation",           short: "Billing",   color: "#15e3b3" },
+      { id: "reporting_engine",   label: "Reporting Engine",             short: "Reporting", color: "#f6c85f" }
     ];
 
-    const seededBacklog = [
-      {id:"rs-1",epic:"resman_sonar_sync",title:"ResMan API auth + tenant pull (read-only)",effort:1.5,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Authenticated ResMan client returns active residents with unit, move-in, contact fields."},
-      {id:"rs-2",epic:"resman_sonar_sync",title:"Sonar account upsert mapping (resident → account)",effort:2,priority:"P0",status:"Not Started",inMvp:true,acceptance:"ResMan resident maps to Sonar account/service location with stable external_id; idempotent on re-run."},
-      {id:"rs-3",epic:"resman_sonar_sync",title:"Move-in / move-out event handler",effort:2,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Move-in creates Sonar account with default plan; move-out flips account inactive within one sync cycle."},
-      {id:"rs-4",epic:"resman_sonar_sync",title:"Hourly sync scheduler + retry/backoff",effort:1,priority:"P1",status:"Not Started",inMvp:true,acceptance:"Cron runs hourly, fails safely on 5xx, alerts NOC if last successful sync >2h ago."},
-      {id:"rs-5",epic:"resman_sonar_sync",title:"Conflict resolution UI (manual override)",effort:1.5,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Conflicts queue lets ops pick ResMan vs Sonar value; decision logged."},
-      {id:"ai-1",epic:"ai_phone_attendant",title:"SIP/Twilio inbound bridge to AI agent",effort:2,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Inbound call to QFlix main line answered by AI within 2 rings; audio round-trip <800ms."},
-      {id:"ai-2",epic:"ai_phone_attendant",title:"Caller ID → Sonar account lookup",effort:1,priority:"P0",status:"Not Started",inMvp:true,acceptance:"AI greets identified callers by name; unknown numbers routed to identification flow."},
-      {id:"ai-3",epic:"ai_phone_attendant",title:"Top 5 intent flows (outage, balance, slow speeds, move, billing)",effort:2.5,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Each intent resolves or escalates with structured handoff note."},
-      {id:"ai-4",epic:"ai_phone_attendant",title:"Live tech escalation transfer + warm handoff",effort:1.5,priority:"P1",status:"Not Started",inMvp:true,acceptance:"AI transfers to on-call tech with one-line context summary delivered as whisper."},
-      {id:"ai-5",epic:"ai_phone_attendant",title:"After-hours voicemail → ticket with transcript",effort:1,priority:"P1",status:"Not Started",inMvp:true,acceptance:"After-hours calls produce Sonar ticket with audio + transcript attached."},
-      {id:"ai-6",epic:"ai_phone_attendant",title:"Spanish language support",effort:1.5,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Caller can switch to Spanish; intent flows mirror English."},
-      {id:"ch-1",epic:"customer_history",title:"Unified interaction timeline schema",effort:1,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Calls, tickets, sync events, manual notes share one timeline keyed by Sonar account."},
-      {id:"ch-2",epic:"customer_history",title:"Call recording + transcript ingest",effort:1.5,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Every AI call produces a stored recording, transcript, and intent tag on the timeline."},
-      {id:"ch-3",epic:"customer_history",title:"Ops console: search by phone, account, name",effort:1.5,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Tech finds a customer’s last 90 days of activity in <5 seconds."},
-      {id:"ch-4",epic:"customer_history",title:"Inline note + tag from console",effort:1,priority:"P1",status:"Not Started",inMvp:true,acceptance:"Tech adds free-text note + tag against an interaction; appears on timeline immediately."},
-      {id:"ch-5",epic:"customer_history",title:"Sentiment + issue auto-tagging",effort:1.5,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Each interaction tagged with sentiment + top-3 inferred issues; reviewable in console."},
-      {id:"au-1",epic:"audit_review",title:"Append-only audit log for sync writes",effort:1,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Every Sonar write from sync recorded with actor, before, after, request id; immutable."},
-      {id:"au-2",epic:"audit_review",title:"Audit log for AI actions (transfers, ticket creates, account lookups)",effort:1,priority:"P0",status:"Not Started",inMvp:true,acceptance:"Each AI side-effect attributable to call_id and reviewable in audit view."},
-      {id:"au-3",epic:"audit_review",title:"Manual review queue for low-confidence AI calls",effort:1.5,priority:"P1",status:"Not Started",inMvp:true,acceptance:"Calls below confidence threshold queued; reviewer can approve / correct / retrain tag."},
-      {id:"au-4",epic:"audit_review",title:"Daily NOC digest: sync errors + flagged calls",effort:0.5,priority:"P1",status:"Not Started",inMvp:true,acceptance:"07:00 email summarizes sync failures, flagged calls, and review queue depth."},
-      {id:"au-5",epic:"audit_review",title:"Role-based access for audit views",effort:1,priority:"P2",status:"Not Started",inMvp:false,acceptance:"NOC, billing, and admin roles see scoped audit views; access logged."},
-      {id:"cp-1",epic:"customer_portal",title:"Customer portal account lookup shell",effort:1.5,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Customer can verify account identity and view service status without exposing billing-sensitive data."},
-      {id:"cp-2",epic:"customer_portal",title:"Portal outage/status banner by property",effort:1,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Customers see property-level known issue status before calling support."},
-      {id:"cp-3",epic:"customer_portal",title:"Self-service support request form",effort:1,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Customer submits support request that creates internal timeline entry and optional Sonar ticket."},
-      {id:"ba-1",epic:"billing_automation",title:"Billing status read-only panel from Sonar",effort:1,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Ops can see balance/status indicators in Nexus without making billing changes."},
-      {id:"ba-2",epic:"billing_automation",title:"Move-out billing review queue",effort:1.5,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Move-outs requiring final billing review are queued with Sonar account context."},
-      {id:"ba-3",epic:"billing_automation",title:"Approved billing note automation",effort:1,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Approved billing workflow writes standardized note to Sonar and audit log."},
-      {id:"rp-1",epic:"reporting_engine",title:"MVP health report export",effort:1,priority:"P1",status:"Not Started",inMvp:false,acceptance:"Dashboard exports project health, utilization, blocked tasks, and sprint plan for weekly review."},
-      {id:"rp-2",epic:"reporting_engine",title:"Customer service trend report",effort:1.5,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Reports top call intents, repeat units, flagged accounts, and unresolved trends."},
-      {id:"rp-3",epic:"reporting_engine",title:"Sync reliability report",effort:1,priority:"P2",status:"Not Started",inMvp:false,acceptance:"Reports sync failures, retries, stale properties, and last successful ResMan/Sonar sync."}
-    ];
-
-    let backlog = structuredClone(seededBacklog);
-    let ideas = [
-      { id: "idea-1", title: "Add site/NOC monitoring map after MVP", epic: "reporting_engine", date: isoDate(new Date()) },
-      { id: "idea-2", title: "Property manager weekly service summary", epic: "customer_portal", date: isoDate(new Date()) }
-    ];
+    let state = { epics: FALLBACK_EPICS, tasks: [], ideas: [], settings: {} };
+    let epics = FALLBACK_EPICS;
+    let lastServerTime = 0;
+    let isWriting = false; // suppress poll-driven re-renders while a save is in flight
+    let isFocused = false; // suppress poll-driven re-renders while user is typing in a textarea/input
+    const pendingDebounces = new Map(); // taskId|field -> timeout id
 
     const els = {
       clockBadge: document.getElementById("clockBadge"),
+      saveBadge: document.getElementById("saveBadge"),
       healthBadge: document.getElementById("healthBadge"),
       printBtn: document.getElementById("printBtn"),
       daysLeft: document.getElementById("daysLeft"),
@@ -945,6 +923,99 @@
       printPlan: document.getElementById("printPlan")
     };
 
+    // ───────────────────── Save status badge ─────────────────────
+    let saveStatusTimer = null;
+    function setSaveStatus(kind, text) {
+      els.saveBadge.classList.remove("saved", "saving", "error", "offline");
+      if (kind) els.saveBadge.classList.add(kind);
+      els.saveBadge.textContent = text;
+      if (saveStatusTimer) { clearTimeout(saveStatusTimer); saveStatusTimer = null; }
+      if (kind === "saved") {
+        saveStatusTimer = setTimeout(() => {
+          els.saveBadge.classList.remove("saved");
+          els.saveBadge.textContent = "Live";
+        }, 2200);
+      }
+    }
+
+    // ───────────────────── Network helpers ─────────────────────
+    async function api(path, options = {}) {
+      const opts = Object.assign({ credentials: "include" }, options);
+      opts.headers = Object.assign({ "content-type": "application/json" }, opts.headers || {});
+      const res = await fetch(path, opts);
+      const text = await res.text();
+      let body = null;
+      if (text) {
+        try { body = JSON.parse(text); } catch { body = { raw: text }; }
+      }
+      if (!res.ok) {
+        const err = new Error(body?.message || `HTTP ${res.status}`);
+        err.status = res.status;
+        err.body = body;
+        throw err;
+      }
+      return body;
+    }
+
+    function withSaveStatus(promise, label = "Saving…") {
+      isWriting = true;
+      setSaveStatus("saving", label);
+      return promise
+        .then(r => { setSaveStatus("saved", "Saved"); return r; })
+        .catch(err => {
+          if (err.status === 401 || err.status === 403) {
+            setSaveStatus("error", err.status === 403 ? "Not authorized" : "Sign in required");
+          } else if (err.status === undefined) {
+            setSaveStatus("offline", "Offline");
+          } else {
+            setSaveStatus("error", `Error ${err.status}`);
+          }
+          console.error(err);
+          throw err;
+        })
+        .finally(() => { isWriting = false; });
+    }
+
+    async function loadState() {
+      try {
+        const data = await api("/api/state");
+        applyServerState(data);
+        if (lastServerTime === 0) setSaveStatus(null, "Live");
+        lastServerTime = data.server_time || Date.now();
+      } catch (err) {
+        if (err.status === 401 || err.status === 403) {
+          setSaveStatus("error", "Sign in required");
+        } else {
+          setSaveStatus("offline", "Offline");
+        }
+        console.error("loadState failed", err);
+      }
+    }
+
+    function applyServerState(data) {
+      state = {
+        epics: (data.epics && data.epics.length) ? data.epics : FALLBACK_EPICS,
+        tasks: data.tasks || [],
+        ideas: data.ideas || [],
+        settings: data.settings || {}
+      };
+      epics = state.epics;
+      // Sync settings into local controls if user isn't currently editing them.
+      if (!isFocused) {
+        if (state.settings.capacity_per_week !== undefined && document.activeElement !== els.capacityInput) {
+          els.capacityInput.value = state.settings.capacity_per_week;
+        }
+        if (state.settings.default_new_effort !== undefined && document.activeElement !== els.newEffortInput) {
+          els.newEffortInput.value = state.settings.default_new_effort;
+        }
+        if (state.settings.sprint_length_weeks !== undefined && document.activeElement !== els.sprintLength) {
+          els.sprintLength.value = state.settings.sprint_length_weeks;
+        }
+      }
+      render();
+    }
+
+    // ───────────────────── Metrics + render (mostly unchanged from the static app) ─────────────────────
     function isoDate(date) {
       const d = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
       return d.toISOString().slice(0, 10);
@@ -967,7 +1038,7 @@
       const sprints = Math.ceil(weeks / sprintLen);
       const capacity = Math.max(0.01, Number(els.capacityInput.value || 0));
       const available = weeks * capacity;
-      const inScope = backlog.filter(item => item.inMvp);
+      const inScope = state.tasks.filter(item => item.inMvp);
       const done = inScope.filter(item => item.status === "Done").reduce((sum, item) => sum + Number(item.effort || 0), 0);
       const remaining = inScope.filter(item => item.status !== "Done").reduce((sum, item) => sum + Number(item.effort || 0), 0);
       const totalScope = inScope.reduce((sum, item) => sum + Number(item.effort || 0), 0);
@@ -982,13 +1053,6 @@
 
     function format(n, digits = 1) {
       return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
-    }
-
-    function statusClass(status) {
-      if (status === "Done") return "done";
-      if (status === "In Progress") return "progress";
-      if (status === "Blocked") return "blocked";
-      return "not";
     }
 
     function statusColor(status) {
@@ -1016,7 +1080,7 @@
       els.availableEffort.textContent = format(m.available) + "w";
       els.doneEffort.textContent = format(m.done) + "w";
       els.utilization.textContent = Math.round(m.util);
-      els.scopeCount.textContent = `${m.inScope.length}/${backlog.length}`;
+      els.scopeCount.textContent = `${m.inScope.length}/${state.tasks.length}`;
       els.blockedCount.textContent = m.blocked;
 
       const riskLabel = m.health === "On Track" ? "OK" : m.health === "At Risk" ? "Tight" : "Blocked";
@@ -1031,10 +1095,14 @@
       if (m.health === "Blocked") els.riskMessage.textContent = "Capacity is overloaded or a P0 item is blocked. Trim scope or add engineering capacity.";
     }
 
+    function tasksForEpic(epicId) {
+      return state.tasks.filter(t => t.epic === epicId);
+    }
+
     function renderBacklog() {
       els.laneGrid.innerHTML = "";
       epics.forEach(epic => {
-        const items = backlog.filter(item => item.epic === epic.id);
+        const items = tasksForEpic(epic.id);
         const inScopeEffort = items.filter(i => i.inMvp && i.status !== "Done").reduce((s, i) => s + Number(i.effort || 0), 0);
         const lane = document.createElement("article");
         lane.className = "lane";
@@ -1042,7 +1110,7 @@
           <div class="lane-header">
             <div class="lane-title">
               <span class="epic-dot" style="background:${epic.color};color:${epic.color}"></span>
-              <h3>${epic.label}</h3>
+              <h3>${escapeHtml(epic.label)}</h3>
             </div>
             <div class="lane-meta">${items.length} tasks · ${format(inScopeEffort)}w</div>
           </div>
@@ -1105,13 +1173,30 @@
       dot.style.background = statusColor(item.status);
       dot.style.color = statusColor(item.status);
       card.querySelector(".task-top").prepend(dot);
+
       card.querySelectorAll("[data-field]").forEach(input => {
-        input.addEventListener("change", event => updateItem(item.id, event.target.dataset.field, event.target.type === "checkbox" ? event.target.checked : event.target.value));
-        input.addEventListener("input", event => {
-          if (["title", "acceptance", "effort"].includes(event.target.dataset.field)) {
-            updateItem(item.id, event.target.dataset.field, event.target.type === "checkbox" ? event.target.checked : event.target.value, true);
-          }
-        });
+        const field = input.dataset.field;
+        input.addEventListener("focus", () => { isFocused = true; });
+        input.addEventListener("blur", () => { isFocused = false; });
+        if (input.type === "checkbox") {
+          input.addEventListener("change", () => {
+            saveTaskField(item.id, field, input.checked);
+          });
+        } else if (field === "title" || field === "acceptance" || field === "effort") {
+          // Debounced autosave on input.
+          input.addEventListener("input", () => {
+            scheduleSave(item.id, field, field === "effort" ? Number(input.value || 0) : input.value);
+          });
+          // Flush immediately on blur so we don't lose the last edit.
+          input.addEventListener("blur", () => {
+            flushSave(item.id, field, field === "effort" ? Number(input.value || 0) : input.value);
+          });
+        } else {
+          // Selects (priority, status) save immediately.
+          input.addEventListener("change", () => {
+            saveTaskField(item.id, field, input.value);
+          });
+        }
       });
       card.querySelector('[data-field="priority"]').style.borderColor = priorityColor(item.priority);
       card.querySelector('[data-field="status"]').style.borderColor = statusColor(item.status);
@@ -1132,45 +1217,116 @@
       return card;
     }
 
-    function updateItem(id, field, value, quiet = false) {
-      const item = backlog.find(i => i.id === id);
-      if (!item) return;
-      if (field === "effort") item.effort = Number(value || 0);
-      else item[field] = value;
-      if (!quiet || ["effort", "title", "acceptance"].includes(field)) render();
+    // ───────────────────── Save paths ─────────────────────
+
+    function scheduleSave(taskId, field, value) {
+      // Optimistically update local state so UI feels instant.
+      const t = state.tasks.find(t => t.id === taskId);
+      if (t) t[field] = value;
+      const key = `${taskId}|${field}`;
+      const existing = pendingDebounces.get(key);
+      if (existing) clearTimeout(existing);
+      const timer = setTimeout(() => {
+        pendingDebounces.delete(key);
+        saveTaskField(taskId, field, value);
+      }, DEBOUNCE_MS);
+      pendingDebounces.set(key, timer);
+      setSaveStatus("saving", "Typing…");
+    }
+
+    function flushSave(taskId, field, value) {
+      const key = `${taskId}|${field}`;
+      const existing = pendingDebounces.get(key);
+      if (existing) {
+        clearTimeout(existing);
+        pendingDebounces.delete(key);
+        saveTaskField(taskId, field, value);
+      }
+    }
+
+    async function saveTaskField(taskId, field, value) {
+      const t = state.tasks.find(t => t.id === taskId);
+      if (t) t[field] = value;
+      const body = {};
+      body[field] = value;
+      try {
+        await withSaveStatus(api(`/api/tasks/${encodeURIComponent(taskId)}`, {
+          method: "PATCH",
+          body: JSON.stringify(body)
+        }), "Saving…");
+        // For metric-affecting fields, re-render. Skip on title/acceptance keystrokes.
+        if (["status", "priority", "effort", "inMvp"].includes(field)) {
+          renderHeaderAndStats();
+          renderBacklog();
+          renderTimeline();
+          renderPrintPlan();
+        }
+      } catch {
+        // Status badge already reflects the error.
+      }
     }
 
     function moveWithinEpic(id, dir) {
-      const item = backlog.find(i => i.id === id);
-      const epicItems = backlog.filter(i => i.epic === item.epic);
+      const item = state.tasks.find(i => i.id === id);
+      if (!item) return;
+      const epicItems = tasksForEpic(item.epic);
       const currentEpicIndex = epicItems.findIndex(i => i.id === id);
       const targetEpicIndex = currentEpicIndex + dir;
       if (targetEpicIndex < 0 || targetEpicIndex >= epicItems.length) return;
-      reorderDrop(id, epicItems[targetEpicIndex].id);
+      const newOrder = epicItems.slice();
+      const [moved] = newOrder.splice(currentEpicIndex, 1);
+      newOrder.splice(targetEpicIndex, 0, moved);
+      applyReorder(item.epic, newOrder.map(i => i.id));
     }
 
     function reorderDrop(sourceId, targetId) {
       if (!sourceId || sourceId === targetId) return;
-      const source = backlog.find(i => i.id === sourceId);
-      const target = backlog.find(i => i.id === targetId);
+      const source = state.tasks.find(i => i.id === sourceId);
+      const target = state.tasks.find(i => i.id === targetId);
       if (!source || !target || source.epic !== target.epic) return;
-      const without = backlog.filter(i => i.id !== sourceId);
+      const epicItems = tasksForEpic(source.epic);
+      const without = epicItems.filter(i => i.id !== sourceId);
       const targetIndex = without.findIndex(i => i.id === targetId);
       without.splice(targetIndex, 0, source);
-      backlog = without;
+      applyReorder(source.epic, without.map(i => i.id));
+    }
+
+    async function applyReorder(epicId, ids) {
+      // Optimistic local reorder.
+      const reordered = [];
+      const seen = new Set();
+      ids.forEach((id, idx) => {
+        const t = state.tasks.find(t => t.id === id);
+        if (t) {
+          t.sort_order = idx + 1;
+          reordered.push(t);
+          seen.add(id);
+        }
+      });
+      const others = state.tasks.filter(t => !seen.has(t.id));
+      state.tasks = others.concat(reordered).sort((a, b) => {
+        if (a.epic !== b.epic) return a.epic.localeCompare(b.epic);
+        return (a.sort_order || 0) - (b.sort_order || 0);
+      });
       render();
+      try {
+        await withSaveStatus(api("/api/tasks/reorder", {
+          method: "POST",
+          body: JSON.stringify({ epic: epicId, ids })
+        }), "Reordering…");
+      } catch {}
     }
 
     function renderTimeline() {
       const m = metrics();
       els.timeline.innerHTML = `<div class="axis"></div><div class="deadline-flag">⚑ Jul 1</div>`;
       epics.forEach(epic => {
-        const effort = backlog.filter(i => i.epic === epic.id && i.inMvp && i.status !== "Done").reduce((s, i) => s + Number(i.effort || 0), 0);
+        const effort = state.tasks.filter(i => i.epic === epic.id && i.inMvp && i.status !== "Done").reduce((s, i) => s + Number(i.effort || 0), 0);
         const pct = m.available > 0 ? Math.min(100, (effort / m.available) * 100) : 0;
         const row = document.createElement("div");
         row.className = "timeline-row";
         row.innerHTML = `
-          <div class="timeline-label">${epic.short}</div>
+          <div class="timeline-label">${escapeHtml(epic.short)}</div>
           <div class="track"><div class="phase-bar" style="width:${Math.max(3, pct)}%;background:${epic.color}"></div></div>
           <div class="timeline-effort">${format(effort)}w</div>
         `;
@@ -1185,13 +1341,18 @@
     }
 
     function renderIdeas() {
-      if (!ideas.length) {
+      // Refresh the idea-epic select options to match server epics.
+      const currentSelected = els.ideaEpic.value;
+      els.ideaEpic.innerHTML = epics.map(e => `<option value="${e.id}">${escapeHtml(e.label)}</option>`).join("");
+      if (epics.some(e => e.id === currentSelected)) els.ideaEpic.value = currentSelected;
+
+      if (!state.ideas.length) {
         els.ideaList.innerHTML = `<div class="empty">No ideas captured yet.</div>`;
         return;
       }
       els.ideaList.innerHTML = "";
-      ideas.forEach(idea => {
-        const epic = epics.find(e => e.id === idea.epic);
+      state.ideas.forEach(idea => {
+        const epic = epics.find(e => e.id === idea.epic) || { color: "#888", label: idea.epic };
         const card = document.createElement("div");
         card.className = "idea-card";
         card.innerHTML = `
@@ -1199,43 +1360,70 @@
             <h4>${escapeHtml(idea.title)}</h4>
             <span class="epic-dot" style="background:${epic.color};color:${epic.color}"></span>
           </div>
-          <p>Added ${idea.date} · ${epic.label}</p>
-          <button class="btn secondary">Promote to Backlog</button>
+          <p>Added ${escapeHtml(idea.date)} · ${escapeHtml(epic.label)}</p>
+          <div class="row">
+            <button class="btn secondary" data-action="promote">Promote to Backlog</button>
+            <button class="icon-btn" data-action="remove" title="Remove idea">✕</button>
+          </div>
         `;
-        card.querySelector("button").addEventListener("click", () => promoteIdea(idea.id));
+        card.querySelector('[data-action="promote"]').addEventListener("click", () => promoteIdea(idea.id));
+        card.querySelector('[data-action="remove"]').addEventListener("click", () => removeIdea(idea.id));
         els.ideaList.appendChild(card);
       });
     }
 
-    function addIdea() {
+    async function addIdea() {
       const title = els.ideaInput.value.trim();
       if (!title) return;
-      ideas.unshift({ id: "idea-" + Date.now(), title, epic: els.ideaEpic.value, date: isoDate(new Date()) });
-      els.ideaInput.value = "";
-      render();
-      els.ideaInput.focus();
+      const body = { title, epic: els.ideaEpic.value };
+      try {
+        const res = await withSaveStatus(api("/api/ideas", {
+          method: "POST",
+          body: JSON.stringify(body)
+        }), "Adding…");
+        if (res?.idea) {
+          state.ideas.unshift(res.idea);
+          els.ideaInput.value = "";
+          renderIdeas();
+          els.ideaInput.focus();
+        }
+      } catch {}
     }
 
-    function promoteIdea(id) {
-      const idea = ideas.find(i => i.id === id);
-      if (!idea) return;
-      backlog.push({
-        id: "new-" + Date.now(),
-        epic: idea.epic,
-        title: idea.title,
-        effort: Number(els.newEffortInput.value || 1),
-        priority: "P2",
-        status: "Not Started",
-        inMvp: false,
-        acceptance: "Promoted from Ideas Box. Define acceptance criteria before adding to MVP scope."
-      });
-      ideas = ideas.filter(i => i.id !== id);
-      render();
+    async function removeIdea(id) {
+      try {
+        await withSaveStatus(api(`/api/ideas/${encodeURIComponent(id)}`, { method: "DELETE" }), "Removing…");
+        state.ideas = state.ideas.filter(i => i.id !== id);
+        renderIdeas();
+      } catch {}
+    }
+
+    async function promoteIdea(id) {
+      const effort = Number(els.newEffortInput.value || 1);
+      try {
+        const res = await withSaveStatus(api(`/api/ideas/${encodeURIComponent(id)}/promote`, {
+          method: "POST",
+          body: JSON.stringify({ effort })
+        }), "Promoting…");
+        if (res?.task) {
+          state.tasks.push(res.task);
+          state.ideas = state.ideas.filter(i => i.id !== id);
+          render();
+        }
+      } catch {}
+    }
+
+    async function resetBacklog() {
+      if (!confirm("Reset backlog by clearing tasks/ideas? You'll need to re-run `npm run db:seed:remote` from a deploy machine to reload the seeded items.")) return;
+      try {
+        await withSaveStatus(api("/api/seed", { method: "POST" }), "Resetting…");
+        await loadState();
+      } catch {}
     }
 
     function renderPrintPlan() {
       const m = metrics();
-      const inScope = backlog.filter(i => i.inMvp);
+      const inScope = state.tasks.filter(i => i.inMvp);
       els.printPlan.innerHTML = `
         <h1>QFlix Nexus · Project Barometer</h1>
         <p>Target deadline: July 1, 2026 · Generated ${new Date().toLocaleString()} · Health: ${m.health}</p>
@@ -1249,11 +1437,17 @@
         <table>
           <thead><tr><th>Epic</th><th>Task</th><th>Pri</th><th>Effort</th><th>Status</th><th>Acceptance Criteria</th></tr></thead>
           <tbody>
-          ${inScope.map(item => `<tr><td>${epics.find(e => e.id === item.epic).short}</td><td>${escapeHtml(item.title)}</td><td>${item.priority}</td><td>${item.effort}w</td><td>${item.status}</td><td>${escapeHtml(item.acceptance)}</td></tr>`).join("")}
+          ${inScope.map(item => {
+            const epic = epics.find(e => e.id === item.epic) || { short: item.epic };
+            return `<tr><td>${escapeHtml(epic.short)}</td><td>${escapeHtml(item.title)}</td><td>${escapeHtml(item.priority)}</td><td>${item.effort}w</td><td>${escapeHtml(item.status)}</td><td>${escapeHtml(item.acceptance)}</td></tr>`;
+          }).join("")}
           </tbody>
         </table>
         <h2>Deferred / Out of MVP</h2>
-        <p class="print-small">${backlog.filter(i => !i.inMvp).map(i => `${epics.find(e => e.id === i.epic).short}: ${i.title}`).join(" · ") || "None"}</p>
+        <p class="print-small">${state.tasks.filter(i => !i.inMvp).map(i => {
+          const epic = epics.find(e => e.id === i.epic) || { short: i.epic };
+          return `${epic.short}: ${escapeHtml(i.title)}`;
+        }).join(" · ") || "None"}</p>
       `;
     }
 
@@ -1266,26 +1460,51 @@
     }
 
     function escapeHtml(str) {
-      return String(str).replace(/[&<>"']/g, s => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;" }[s]));
+      return String(str ?? "").replace(/[&<>"']/g, s => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;" }[s]));
     }
 
-    function escapeAttr(str) {
-      return escapeHtml(str).replace(/"/g, "&quot;");
+    // Settings autosave (capacity, sprint length, default effort) — debounced.
+    let settingsTimer = null;
+    function scheduleSettingsSave() {
+      clearTimeout(settingsTimer);
+      setSaveStatus("saving", "Saving…");
+      settingsTimer = setTimeout(async () => {
+        try {
+          await withSaveStatus(api("/api/settings", {
+            method: "PUT",
+            body: JSON.stringify({
+              capacity_per_week: String(els.capacityInput.value),
+              default_new_effort: String(els.newEffortInput.value),
+              sprint_length_weeks: String(els.sprintLength.value)
+            })
+          }), "Saving…");
+        } catch {}
+      }, DEBOUNCE_MS);
     }
 
+    // ───────────────────── Bootstrap ─────────────────────
     els.todayInput.value = todayDefault();
     els.printBtn.addEventListener("click", () => { renderPrintPlan(); window.print(); });
-    els.resetBtn.addEventListener("click", () => {
-      if (confirm("Reset backlog to the seeded QFlix Nexus Project Barometer items?")) {
-        backlog = structuredClone(seededBacklog);
-        render();
-      }
-    });
+    els.resetBtn.addEventListener("click", resetBacklog);
     els.addIdeaBtn.addEventListener("click", addIdea);
     els.ideaInput.addEventListener("keydown", e => { if (e.key === "Enter") addIdea(); });
-    [els.todayInput, els.sprintLength, els.capacityInput, els.newEffortInput].forEach(el => el.addEventListener("input", render));
+    // Today input is local-only (changes the deadline math view, not server state).
+    els.todayInput.addEventListener("input", () => { renderHeaderAndStats(); renderTimeline(); renderPrintPlan(); });
+    // Capacity / sprint length / new effort autosave to server.
+    [els.capacityInput, els.newEffortInput, els.sprintLength].forEach(el => {
+      el.addEventListener("input", () => { renderHeaderAndStats(); renderTimeline(); renderPrintPlan(); scheduleSettingsSave(); });
+      el.addEventListener("change", () => { renderHeaderAndStats(); renderTimeline(); renderPrintPlan(); scheduleSettingsSave(); });
+    });
+
     setInterval(renderHeaderAndStats, 30000);
-    render();
+    // Polling: refresh from server every POLL_INTERVAL_MS unless the user is typing or a save is in flight.
+    setInterval(() => {
+      if (isWriting || isFocused) return;
+      loadState();
+    }, POLL_INTERVAL_MS);
+
+    setSaveStatus(null, "Loading…");
+    loadState();
   </script>
 </body>
 </html>

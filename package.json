@@ -1,0 +1,21 @@
+{
+  "name": "qflix-nexus-barometer",
+  "version": "0.2.0",
+  "private": true,
+  "description": "QFlix Nexus Project Barometer - Cloudflare Worker + D1 multi-user dashboard for nexus.qflix.info.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail",
+    "db:create": "wrangler d1 create qflix-nexus-barometer",
+    "db:migrate:local": "wrangler d1 migrations apply qflix-nexus-barometer --local",
+    "db:migrate:remote": "wrangler d1 migrations apply qflix-nexus-barometer --remote",
+    "db:seed:local": "wrangler d1 execute qflix-nexus-barometer --local --file=./migrations/0002_seed.sql",
+    "db:seed:remote": "wrangler d1 execute qflix-nexus-barometer --remote --file=./migrations/0002_seed.sql",
+    "db:reset:remote": "wrangler d1 execute qflix-nexus-barometer --remote --file=./migrations/0001_init.sql && wrangler d1 execute qflix-nexus-barometer --remote --file=./migrations/0002_seed.sql",
+    "check": "node --check src/worker.js"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}
